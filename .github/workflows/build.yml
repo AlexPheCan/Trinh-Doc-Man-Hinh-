@@ -9,7 +9,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install pyinstaller mss pillow requests pynput
-      - run: pyinstaller --onefile --windowed --name TroLyManHinh tro_ly_man_hinh.py
+      - run: pyinstaller --onefile --windowed --icon icon.ico --add-data "icon.ico;." --name TroLyManHinh tro_ly_man_hinh.py
       - run: choco install innosetup -y --no-progress
       - run: '& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" installer.iss'
       - uses: actions/upload-artifact@v4
