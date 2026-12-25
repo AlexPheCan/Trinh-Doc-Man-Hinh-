@@ -5,6 +5,7 @@ DefaultDirName={autopf}\TroLyManHinh
 DefaultGroupName=Tro Ly Man Hinh
 PrivilegesRequired=lowest
 OutputDir=output
+SetupIconFile=icon.ico
 OutputBaseFilename=CaiDat_TroLyManHinh
 
 [Files]
