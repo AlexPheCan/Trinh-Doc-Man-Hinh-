@@ -35,6 +35,10 @@ class Busy(RuntimeError):
     pass
 
 
+FAST_PROMPT = ("Đọc ảnh, trả lời mọi câu hỏi trong đó. Mỗi câu chỉ ghi số câu và ĐÁP ÁN, "
+               "kèm tối đa 1 câu giải thích. Không chắc thì nói rõ. Tiếng Việt, văn bản thuần.")
+
+
 def load_config():
     cfg = {"keys": {}, "models": dict(MODELS), "theme": {}}
     try:
@@ -156,6 +160,8 @@ def style_app(root, colors):
     st.configure("TLabel", background=bg, foreground=fg)
     st.configure("TButton", background=accent, foreground="white", borderwidth=0,
                  padding=(8, 5), font=("Segoe UI", 9, "bold"))
+    st.configure("TCheckbutton", background=bg, foreground=fg)
+    st.map("TCheckbutton", background=[("active", bg)])
     st.map("TButton", background=[("disabled", "#999999"), ("active", accent)])
 
 
@@ -259,6 +265,9 @@ class App:
         ttk.Button(top, text="🎨", width=3, command=self.theme_window).pack(side="right", padx=4)
         ttk.Button(top, text="API key", command=self.set_keys).pack(side="right")
 
+        self.fast = tk.BooleanVar(value=True)
+        ttk.Checkbutton(root, text="⚡ Trả lời nhanh (bỏ tick khi gặp câu khó)",
+                        variable=self.fast).pack(anchor="w", padx=8)
         ttk.Label(root, text="Yêu cầu thêm (không bắt buộc):", padding=(8, 0)).pack(anchor="w")
         self.extra = ttk.Entry(root)
         self.extra.pack(fill="x", padx=8, pady=4)
@@ -413,7 +422,10 @@ class App:
         self.out.insert("end", "Đang đọc và suy nghĩ...\n")
         self.header.say("Đợi mình xíu nha... (・ω・)")
         extra = self.extra.get().strip()
-        prompt = PROMPT + (f"\nYêu cầu thêm: {extra}" if extra else "")
+        self.models = dict(self.cfg["models"])
+        if self.fast.get():
+            self.models["Gemini"] = "gemini-3.5-flash-lite"
+        prompt = (FAST_PROMPT if self.fast.get() else PROMPT) + (f"\nYêu cầu thêm: {extra}" if extra else "")
         for n in names:
             chain = [n]
             if self.pending == 1 and self.choice.get() != "Cả 3":  # được đổi sang AI khác
@@ -421,7 +433,7 @@ class App:
             threading.Thread(target=self.worker, args=(chain, prompt, img), daemon=True).start()
 
     def worker(self, names, prompt, img):
-        name, text = ask_any(names, self.cfg["keys"], self.cfg["models"], prompt, img)
+        name, text = ask_any(names, self.cfg["keys"], self.models, prompt, img)
         self.events.put(("answer", f"\n===== {name} =====\n{text}\n"))
 
     def poll(self):
