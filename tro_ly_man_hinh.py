@@ -4,7 +4,7 @@ Phím tắt Ctrl+Shift+A: đọc cả màn hình.
 Cài:  pip install mss pillow requests pynput
 Chạy: python tro_ly_man_hinh.py
 """
-import base64, io, json, queue, sys, threading, tkinter as tk
+import base64, io, json, queue, random, sys, threading, time, tkinter as tk
 from pathlib import Path
 from tkinter import messagebox, scrolledtext, simpledialog, ttk
 
@@ -26,6 +26,13 @@ PROMPT = (
     "rồi giải thích 1-3 dòng. Chữ nào mờ hoặc không chắc thì nói rõ, không đoán. "
     "Trả lời bằng tiếng Việt, văn bản thuần."
 )
+
+
+BACKUPS = ["gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]
+
+
+class Busy(RuntimeError):
+    pass
 
 
 def load_config():
@@ -58,13 +65,48 @@ def post(url, headers, body):
 
 def ask(provider, key, model, prompt, img):
     try:
-        text = request_answer(provider, key, model, prompt, img)
+        text = request_with_retry(provider, key, model, prompt, img)
     except (KeyError, IndexError):
         text = ""
     if not text.strip():
         raise RuntimeError(f"{provider} không trả về câu trả lời (có thể bị chặn). Hãy thử lại "
                            "hoặc chọn AI khác.")
     return text
+
+
+def request_with_retry(provider, key, model, prompt, img):
+    models = [model]
+    if provider == "Gemini":  # các model dự phòng cùng key
+        models += [m for m in BACKUPS if m != model]
+    error = None
+    for name in models:
+        for attempt in range(2):
+            try:
+                text = request_answer(provider, key, name, prompt, img)
+                if name != model:
+                    text = f"(Đã tự đổi sang model {name})\n{text}"
+                return text
+            except RuntimeError as e:
+                code = str(e)[:7]
+                # 404 ở model dự phòng: model đó không còn, bỏ qua
+                if code not in ("Lỗi 404", "Lỗi 429", "Lỗi 500", "Lỗi 503", "Lỗi 529"):
+                    raise
+                error = e
+                if code in ("Lỗi 404", "Lỗi 429") or attempt:
+                    break  # hết lượt: đổi model ngay
+                time.sleep(3)
+    raise Busy(f"{provider} đang quá tải, hết lượt hoặc model không còn.\n{error}")
+
+
+def ask_any(names, keys, models, prompt, img):
+    """Hỏi lần lượt từng AI cho tới khi có câu trả lời. Trả về (tên, câu trả lời)."""
+    errors = []
+    for name in names:
+        try:
+            return name, ask(name, keys[name], models[name], prompt, img)
+        except Exception as e:
+            errors.append(f"{name}: {e}")
+    return names[0], "\n\n".join(errors)
 
 
 def request_answer(provider, key, model, prompt, img):
@@ -95,12 +137,69 @@ def request_answer(provider, key, model, prompt, img):
     return "".join(b.get("text", "") for b in data["content"] if b["type"] == "text")
 
 
+PINK, DARK, BG, HAIR = "#ff8fb8", "#6b3553", "#fff0f6", "#b58be0"
+
+
+def style_anime(root):
+    st = ttk.Style(root)
+    st.theme_use("clam")
+    root.configure(bg=BG)
+    st.configure("TFrame", background=BG)
+    st.configure("TLabel", background=BG, foreground=DARK)
+    st.configure("TButton", background=PINK, foreground="white", borderwidth=0,
+                 padding=(8, 5), font=("Segoe UI", 9, "bold"))
+    st.map("TButton", background=[("disabled", "#d9c3cd"), ("active", "#ff6aa2")])
+
+
+class Header(tk.Canvas):
+    """Linh vật tai mèo tự vẽ và hoa anh đào rơi."""
+
+    def __init__(self, root):
+        super().__init__(root, height=130, bg="#ffd9e8", highlightthickness=0)
+        self.petals = []
+        for _ in range(16):
+            x, y = random.randint(0, 480), random.randint(0, 130)
+            item = self.create_oval(x, y, x + 9, y + 6, fill="#ff9fc4", outline="")
+            self.petals.append((item, random.uniform(0.8, 2)))
+        for ear in ((24, 45, 30, 6, 55, 26), (76, 26, 102, 6, 108, 45)):
+            self.create_polygon(*ear, fill=HAIR)
+        self.create_oval(18, 16, 114, 122, fill=HAIR, outline="")  # tóc
+        self.create_oval(30, 36, 102, 116, fill="#ffe6d5", outline="")  # mặt
+        self.create_polygon(28, 62, 36, 30, 66, 22, 98, 32, 104, 62, 84, 46,
+                            76, 60, 62, 44, 50, 60, 44, 48, fill=HAIR)  # mái
+        for x in (46, 72):  # mắt
+            self.create_oval(x, 64, x + 14, 84, fill="#5a3d8a", outline="")
+            self.create_oval(x + 3, 67, x + 8, 73, fill="white", outline="")
+        for x in (36, 82):  # má hồng
+            self.create_oval(x, 86, x + 14, 93, fill="#ffb3c6", outline="")
+        self.create_arc(58, 86, 74, 102, start=200, extent=140, style="arc", width=2)
+        self.create_oval(130, 28, 440, 100, fill="white", outline=PINK, width=2)
+        self.bubble = self.create_text(285, 64, width=270, justify="center", fill=DARK,
+                                       font=("Segoe UI", 11, "bold"))
+        self.say("Chào bạn! Cần mình đọc gì nào? ♡")
+        self.fall()
+
+    def say(self, text):
+        self.itemconfigure(self.bubble, text=text)
+
+    def fall(self):
+        for item, speed in self.petals:
+            self.move(item, speed / 2, speed)
+            if self.coords(item)[1] > 130:
+                x = random.randint(-30, 470)
+                self.coords(item, x, -8, x + 9, -2)
+        self.after(60, self.fall)
+
+
 class App:
     def __init__(self, root):
         self.root, self.cfg = root, load_config()
         self.events, self.pending = queue.Queue(), 0
-        root.title("Trợ lý màn hình")
-        root.geometry("460x600")
+        root.title("✿ Trợ lý màn hình ✿")
+        root.geometry("480x700")
+        style_anime(root)
+        self.header = Header(root)
+        self.header.pack(fill="x")
         root.attributes("-topmost", True)
 
         top = ttk.Frame(root, padding=8)
@@ -117,7 +216,9 @@ class App:
         self.extra = ttk.Entry(root)
         self.extra.pack(fill="x", padx=8, pady=4)
         self.extra.bind("<Return>", lambda e: self.start())
-        self.out = scrolledtext.ScrolledText(root, wrap="word", font=("Segoe UI", 11))
+        self.out = scrolledtext.ScrolledText(root, wrap="word", font=("Segoe UI", 11),
+                                             bg="#fffafc", fg=DARK, relief="flat", padx=10, pady=8,
+                                             highlightthickness=2, highlightbackground=PINK)
         self.out.pack(fill="both", expand=True, padx=8, pady=8)
 
         keyboard.GlobalHotKeys({HOTKEY: lambda: self.events.put(("hotkey", None))}).start()
@@ -200,16 +301,17 @@ class App:
             self.root.deiconify()
         self.out.delete("1.0", "end")
         self.out.insert("end", "Đang đọc và suy nghĩ...\n")
+        self.header.say("Đợi mình xíu nha... (・ω・)")
         extra = self.extra.get().strip()
         prompt = PROMPT + (f"\nYêu cầu thêm: {extra}" if extra else "")
         for n in names:
-            threading.Thread(target=self.worker, args=(n, prompt, img), daemon=True).start()
+            chain = [n]
+            if self.pending == 1 and self.choice.get() != "Cả 3":  # được đổi sang AI khác
+                chain += [m for m in MODELS if m != n and self.cfg["keys"].get(m)]
+            threading.Thread(target=self.worker, args=(chain, prompt, img), daemon=True).start()
 
-    def worker(self, name, prompt, img):
-        try:
-            text = ask(name, self.cfg["keys"][name], self.cfg["models"][name], prompt, img)
-        except Exception as e:
-            text = str(e)
+    def worker(self, names, prompt, img):
+        name, text = ask_any(names, self.cfg["keys"], self.cfg["models"], prompt, img)
         self.events.put(("answer", f"\n===== {name} =====\n{text}\n"))
 
     def poll(self):
@@ -222,6 +324,7 @@ class App:
                 self.pending -= 1
                 if not self.pending:
                     self.button.state(["!disabled"])
+                    self.header.say("Xong rồi nè! ✿ (＾▽＾)")
         self.root.after(100, self.poll)
 
 
