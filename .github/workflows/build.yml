@@ -8,12 +8,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install pyinstaller mss pillow requests pynput
+      - run: pip install pyinstaller mss pillow requests pynput sounddevice
       - run: curl.exe -fL -o font.ttf https://raw.githubusercontent.com/google/fonts/2796410152d4f9524b68ed46e69c1b60f8e0f7c3/ofl/varelaround/VarelaRound-Regular.ttf
       - run: pyinstaller --onefile --windowed --icon icon.ico --add-data "icon.ico;." --add-data "font.ttf;." --name TroLyManHinh tro_ly_man_hinh.py
       - run: choco install innosetup -y --no-progress
       - run: '& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" installer.iss'
       - uses: actions/upload-artifact@v4
         with:
-          name: TrinhDocManHinhDemo
+          name: BoCai
           path: output/*.exe
